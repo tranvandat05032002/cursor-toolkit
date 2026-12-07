@@ -1,0 +1,38 @@
+---
+description: Tiêu chuẩn kỹ thuật Golang cấp độ Senior/Staff (Idiomatic Go, Concurrency an toàn, Performance & Clean Architecture)
+globs: ["**/*.go", "go.mod"]
+alwaysApply: false
+---
+
+# Golang Senior Engineering Standards
+
+Khi viết, refactor hoặc review code Golang, bắt buộc tuân thủ các nguyên tắc sau:
+
+## 1. Kiến trúc & Thiết kế (Clean & Idiomatic Go)
+- **Tách bạch tầng (Separation of Concerns):** Tuân thủ luồng phụ thuộc một chiều: `Transport (HTTP/gRPC)` -> `Service (Business Logic)` -> `Repository (DB/Cache/External)`. Tuyệt đối không gọi DB/Redis trực tiếp từ Handler hoặc trả về model của DB trực tiếp ra JSON response (phải map qua DTO).
+- **Accept Interfaces, Return Structs:** Khai báo `interface` tại nơi **sử dụng** (consumer package), không khai báo ở nơi triển khai (provider package). Giữ interface nhỏ gọn (1–3 methods).
+- **Dependency Injection:** Truyền toàn bộ dependencies qua constructor `NewXxx(...)`. Tuyệt đối không dùng biến toàn cục (`global state`) hay hàm `init()` để khởi tạo kết nối DB/Redis/HTTP Client.
+- **Functional Options Pattern:** Sử dụng Functional Options (`WithTimeout(...)`, `WithRetry(...)`) cho các struct cấu hình phức tạp thay vì truyền quá 4 tham số vào constructor.
+
+## 2. Xử lý Lỗi (Error Handling & Observability)
+- **Không bao giờ nuốt lỗi:** Cấm dùng `_ = err`. Mọi lỗi đều phải được xử lý, wrap thêm ngữ cảnh, hoặc log có chủ đích.
+- **Error Wrapping chuẩn:** Dùng `fmt.Errorf("Package.Method: %w", err)` để giữ nguyên chuỗi nguyên nhân gốc (error chain), giúp kiểm tra bằng `errors.Is` và `errors.As` ở tầng trên.
+- **Sentinel & Custom Errors:** Định nghĩa các lỗi nghiệp vụ rõ ràng (VD: `ErrNotFound`, `ErrConflict`, `ErrUnauthorized`) ở tầng Domain/Service để tầng Transport map chính xác sang HTTP Status Code (404, 409, 401) mà không lộ chi tiết lỗi nội bộ (SQL/Stack trace) ra client.
+- **Structured Logging:** Sử dụng `log/slog` (thư viện chuẩn) kèm theo `trace_id` / `request_id` từ `context.Context`. Không dùng `fmt.Println` hay `log.Fatal` bên trong business logic (chỉ dùng `log.Fatal` ở `main.go`).
+
+## 3. Context & Concurrency (Chống Leak & Race Condition)
+- **Context Propagation:** Truyền `ctx context.Context` làm tham số đầu tiên cho mọi hàm thực hiện I/O (DB, Redis, Elasticsearch, HTTP call). Không lưu `context` bên trong `struct`.
+- **Quản lý Goroutine chặt chẽ:** Không bao giờ khởi tạo goroutine "fire-and-forget" vô kiểm soát. Mọi goroutine phải có cơ chế dừng rõ ràng thông qua `ctx.Done()`, `errgroup.WithContext`, hoặc worker pool giới hạn số lượng.
+- **Phòng chống Race Condition:** Khi truy cập dữ liệu dùng chung từ nhiều goroutine, ưu tiên truyền quyền sở hữu qua `channel` hoặc bảo vệ bằng `sync.Mutex` / `sync/atomic`. Luôn đảm bảo code vượt qua `go test -race ./...`.
+- **Graceful Shutdown:** Mọi server/worker phải lắng nghe tín hiệu `SIGINT`/`SIGTERM`, ngừng nhận request mới và đóng sạch các kết nối (DB, Redis, Kafka/Worker) với timeout cụ thể.
+
+## 4. Hiệu năng & Tối ưu Bộ nhớ (Performance & Zero-Allocation Mindset)
+- **Pre-allocate Slices & Maps:** Khi biết trước kích thước hoặc ước lượng được, luôn khởi tạo với capacity: `make([]T, 0, len(items))` và `make(map[K]V, len(items))` để tránh cấp phát lại bộ nhớ (re-allocation).
+- **HTTP Client Production-Ready:** Tuyệt đối không dùng `http.DefaultClient` hay `http.Get()` (vì không có timeout). Luôn khởi tạo `*http.Client` với `Timeout`, `Transport` cấu hình `MaxIdleConns`, `IdleConnTimeout` và luôn `defer resp.Body.Close()`.
+- **Tránh N+1 & Giới hạn dữ liệu:** Mọi truy vấn lấy danh sách phải hỗ trợ phân trang (Cursor hoặc Offset/Limit) và có giới hạn `maxLimit` cứng. Sử dụng `errgroup` để gọi song song các tác vụ độc lập thay vì gọi tuần tự.
+- **String & Bytes:** Dùng `strings.Builder` khi nối chuỗi trong vòng lặp.
+
+## 5. Bảo mật & Testing
+- **Input Validation:** Validate toàn bộ dữ liệu đầu vào ngay tại ranh giới tầng Transport/Handler trước khi đẩy xuống Service.
+- **SQL/NoSQL Safety:** Bắt buộc dùng Parameterized Queries (Prepared Statements) hoặc query builder an toàn; không bao giờ nối chuỗi trực tiếp từ input người dùng vào câu truy vấn.
+- **Table-Driven Tests:** Khi viết unit test, mặc định dùng **Table-Driven Tests** (`tests := []struct{ name string; ... }`) kết hợp `t.Run()`, bao phủ cả *Happy Path*, *Edge Cases* (slice rỗng, nil pointer, timeout) và *Error Cases*.
