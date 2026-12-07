@@ -1,0 +1,31 @@
+---
+description: Tiêu chuẩn kỹ thuật React, Next.js App Router và TypeScript cấp độ Senior (Performance, Type Safety & Clean UI)
+globs: ["**/*.tsx", "**/*.ts", "next.config.*"]
+alwaysApply: false
+---
+
+# React & Next.js Senior Engineering Standards
+
+Khi viết hoặc refactor code Frontend (React / Next.js / TypeScript), bắt buộc tuân thủ các nguyên tắc sau:
+
+## 1. Kiến trúc Component & Rendering (Next.js / React)
+- **Server-First Mindset (Next.js App Router):** Mặc định sử dụng React Server Components (RSC). Chỉ thêm `'use client'` ở các component lá (leaf components) thực sự cần tương tác state, event listener hoặc browser APIs. Không bọc toàn bộ page trong `'use client'`.
+- **Single Responsibility & Kích thước:** Mỗi component chỉ làm một nhiệm vụ rõ ràng và giữ dưới 150 dòng. Tách logic nghiệp vụ, form handling và data fetching ra các custom hooks (`useXxx`).
+- **UI/UX Tối giản & Mobile-First:** Thiết kế ưu tiên màn hình mobile trước (`min-width` breakpoints). Bảng màu tiết chế (tối đa 4 màu chủ đạo), bố cục thoáng, tránh nhồi nhét hiệu ứng hoặc component gây rối mắt.
+- **Đầy đủ trạng thái giao diện:** Mọi màn hình/component load dữ liệu bắt buộc phải xử lý rõ ràng 4 trạng thái: `Loading` (Skeleton/Spinner), `Empty` (trạng thái trống có hướng dẫn), `Error` (thông báo lỗi + nút Retry) và `Success`.
+
+## 2. TypeScript Strictness (Zero `any`)
+- **Cấm tuyệt đối `any` và `@ts-ignore`:** Sử dụng `unknown` kèm type guard hoặc Zod schema validation khi xử lý dữ liệu không chắc chắn từ API/external.
+- **Contract rõ ràng:** Định nghĩa tách biệt type cho `APIResponse`, `FormInput` và `DomainModel`. Tận dụng utility types (`Pick`, `Omit`, `Partial`, `Record`) thay vì lặp lại khai báo type.
+
+## 3. State Management & Data Fetching
+- **Phân loại State đúng chỗ:**
+  - *Server State (dữ liệu từ API):* Quản lý qua TanStack Query (React Query) hoặc SWR với `staleTime`, `gcTime` và cache invalidation chuẩn xác. Tuyệt đối không dùng `useEffect` + `fetch` thủ công.
+  - *URL State (filter, search, pagination, tab):* Lưu trên URL search params (`useSearchParams`) để người dùng có thể share link hoặc F5 không mất trạng thái.
+  - *Client UI State:* Dùng `useState` / `useReducer` cục bộ; chỉ dùng Zustand/Context khi thực sự cần chia sẻ toàn cục.
+- **Tránh Waterfall Requests:** Gọi song song các request độc lập bằng `Promise.all` (ở Server) hoặc `useQueries` (ở Client).
+
+## 4. Hiệu năng & Bảo mật Frontend
+- **Tối ưu Re-render:** Không khai báo object/array/function inline bên trong JSX nếu truyền xuống component con nặng. Chỉ dùng `useMemo`/`useCallback` khi có tính toán nặng hoặc giữ reference ổn định cho dependency.
+- **Chống XSS & Lộ Secret:** Không dùng `dangerouslySetInnerHTML` trừ khi đã sanitize qua `DOMPurify`. Tuyệt đối không để lộ secret key trong các biến `NEXT_PUBLIC_*` hoặc `VITE_*`.
+- **Accessibility (a11y):** Mọi button chỉ có icon bắt buộc phải có `aria-label`; mọi input form phải gắn liền với `<label>`.
