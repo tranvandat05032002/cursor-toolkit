@@ -1,0 +1,30 @@
+---
+description: Tiêu chuẩn cấu hình Elasticsearch, Hybrid Search và kiến trúc RAG Pipeline chống Hallucination
+globs: ["**/search/**/*", "**/rag/**/*", "**/ai/**/*", "**/embedding/**/*"]
+alwaysApply: false
+---
+
+# Elasticsearch & RAG Pipeline Standards
+
+Khi xây dựng tính năng tìm kiếm hoặc hệ thống Retrieval-Augmented Generation (RAG), bắt buộc tuân thủ các nguyên tắc sau:
+
+## 1. Elasticsearch Query & Mapping Standards
+- **Tách bạch `filter` và `query` Context:**
+  - Trong `bool` query, đưa toàn bộ điều kiện lọc chính xác (`term`, `terms`, `range`, `exists`) vào mệnh đề `filter` (không tính điểm relevance, tận dụng triệt để Elasticsearch Bitset Cache).
+  - Chỉ đưa các điều kiện tìm kiếm văn bản (`match`, `multi_match`, `knn`) vào mệnh đề `must` / `should` để tính `_score`.
+- **An toàn & Hiệu năng Index:**
+  - Tắt `dynamic: strict` hoặc kiểm soát mapping rõ ràng cho các index production để tránh lỗi *Mapping Explosion* (bùng nổ số lượng field).
+  - Cấm dùng `leading wildcard` (`*keyword`) và tránh `deep pagination` bằng `from + size` lớn hơn 10.000 (sử dụng `search_after` thay thế).
+  - Luôn giới hạn `_source` (`includes` / `excludes`) để không trả về vector embedding hàng nghìn chiều (dense_vector) ra kết quả tìm kiếm thông thường gây nghẽn băng thông.
+
+## 2. RAG Pipeline & Retrieval Quality
+- **Chunking & Metadata Preservation:**
+  - Chia nhỏ tài liệu theo ranh giới ngữ nghĩa (Semantic / Recursive Character splitting theo heading, đoạn văn) với độ chồng lấn (overlap) 10–15% để giữ ngữ cảnh.
+  - Mọi chunk khi lưu vào Vector DB / Elasticsearch bắt buộc giữ nguyên metadata: `doc_id`, `chunk_index`, `source_title`, `source_url`, `updated_at`, và `tenant_id` (để phân quyền dữ liệu).
+- **Hybrid Search + Reranking (Bắt buộc cho Production):**
+  - Không chỉ dựa vào Vector Search thuần túy (dễ trượt từ khóa chính xác như mã lỗi, tên riêng, mã sản phẩm). Luôn kết hợp **Hybrid Search** (BM25 Lexical Search + kNN Dense Vector Search) hợp nhất điểm bằng **RRF (Reciprocal Rank Fusion)**.
+  - Truy xuất Top-K rộng (VD: Top 20–30 chunks) sau đó chạy qua bước **Reranker** (Cross-Encoder hoặc LLM Rerank) để lọc lấy Top 3–5 chunks chất lượng nhất đưa vào prompt.
+- **Chống Hallucination & Trích dẫn nguồn (Grounding):**
+  - System Prompt bắt buộc ràng buộc LLM: *"Chỉ sử dụng thông tin được cung cấp trong phần `<context>` để trả lời. Nếu thông tin không có trong `<context>`, trả lời rõ ràng là không tìm thấy dữ liệu, tuyệt đối không tự suy diễn."*
+  - Yêu cầu LLM gắn trích dẫn `[Nguồn: doc_id/title]` cho mỗi luận điểm quan trọng.
+  - Áp dụng **Pre-retrieval Security Filter**: Luôn lọc theo `user_id` / `role` / `tenant_id` ngay trong câu query tìm kiếm vector, không bao giờ lọc quyền sau khi đã lấy kết quả.
