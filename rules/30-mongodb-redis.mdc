@@ -1,0 +1,32 @@
+---
+description: Tiêu chuẩn thiết kế Schema, Query MongoDB và chiến lược Caching Redis hiệu năng cao
+globs: ["**/repository/**/*", "**/models/**/*", "**/cache/**/*", "**/db/**/*"]
+alwaysApply: false
+---
+
+# MongoDB & Redis Production Standards
+
+Khi thiết kế database, viết repository hoặc triển khai caching, bắt buộc tuân thủ các quy tắc sau:
+
+## 1. MongoDB Engineering Standards
+- **Indexing & Query Performance (ESR Rule):**
+  - Mọi câu query `Find` / `Aggregate` đều phải dựa trên Index. Thiết kế Compound Index tuân thủ nghiêm ngặt quy tắc **ESR**: **E**quality (so sánh bằng) -> **S**ort (sắp xếp) -> **R**ange (khoảng giá trị `$gt`, `$lt`, `$in`).
+  - Cấm tuyệt đối `COLLSCAN` trên các collection lớn. Không dùng regex bắt đầu bằng wildcard (`/^abc/` hoặc `.*abc`) nếu không có Text Index hoặc Atlas Search.
+- **Giới hạn & Projection bắt buộc:**
+  - Mọi truy vấn lấy danh sách bắt buộc phải có `Limit` (có chặn ngưỡng tối đa, VD: `maxLimit = 100`) và ưu tiên **Cursor-based Pagination** (`_id < last_id` hoặc `created_at < last_time`) thay vì `Skip` sâu (gây chậm O(N)).
+  - Luôn dùng `Projection` (`bson.M{"field": 1}`) để chỉ lấy các trường cần thiết, tránh kéo toàn bộ document nặng (chứa mảng lớn hoặc text dài) qua mạng.
+- **Tránh N+1 & Transaction:**
+  - Không thực hiện query MongoDB bên trong vòng lặp `for`. Gom ID và dùng toán tử `$in` hoặc `$lookup` có kiểm soát.
+  - Chỉ sử dụng Multi-Document ACID Transactions (`session.WithTransaction`) khi thực sự cần tính toàn vẹn tài chính/kho bãi; ưu tiên thiết kế document embedding hợp lý để đảm bảo atomic ở cấp độ 1 document.
+- **Schema Evolution:** Luôn thiết kế kèm trường `schema_version`, `created_at`, `updated_at` (chuẩn UTC).
+
+## 2. Redis Caching & Concurrency Patterns
+- **Naming Convention & TTL bắt buộc:**
+  - Đặt key theo phân cấp rõ ràng: `<app>:<domain>:<entity>:<id>` (VD: `app:auth:session:u123`).
+  - **100% key cache phải có TTL (Time-To-Live)** để chống tràn bộ nhớ (OOM). Thêm random jitter vào TTL (VD: `300s + rand(0..60s)`) để tránh **Cache Avalanche** (hàng loạt key hết hạn cùng lúc).
+- **Chống Cache Stampede & Cache Penetration:**
+  - Khi cache miss với key nóng (hot key), bắt buộc dùng `singleflight` (Golang) hoặc distributed lock (`SET key val NX PX 5000`) để chỉ 1 request được phép chọc xuống DB tải dữ liệu, các request còn lại chờ kết quả.
+  - Với dữ liệu không tồn tại trong DB (VD: user query ID rác liên tục), cache giá trị rỗng (`NULL` / sentinel value) với TTL ngắn (30s–60s) để chống **Cache Penetration**.
+- **Tối ưu Network Round-Trip:**
+  - Khi đọc hoặc ghi nhiều key cùng lúc, bắt buộc dùng `Pipeline`, `MGET`, `MSET` thay vì gọi lệnh đơn lẻ trong vòng lặp.
+  - Không bao giờ dùng lệnh `KEYS *` trên production (gây block toàn bộ Redis single-thread); luôn dùng `SCAN` với `COUNT`.
