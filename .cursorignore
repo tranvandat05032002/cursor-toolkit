@@ -1,0 +1,10 @@
+.env*
+node_modules/
+vendor/
+dist/
+build/
+.next/
+coverage/
+*.dump
+*.sql.bak
+*.min.js
