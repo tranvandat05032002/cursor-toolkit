@@ -1,0 +1,11 @@
+---
+description: Quy tắc bảo vệ an toàn dữ liệu Database và môi trường thực thi
+alwaysApply: true
+---
+
+# Data & Infrastructure Safety Guardrails
+
+1. **Read-Only mặc định với dữ liệu cũ:** Mọi truy vấn vào Database (MongoDB, PostgreSQL, SQL Server, Redis, Elasticsearch) chỉ được phép đọc (`SELECT`, `find`, `GET`, `search`) hoặc thêm mới (`INSERT` dữ liệu test có gắn cờ nhận diện).
+2. **Phạm vi được phép xóa:** AI chỉ được phép xóa các bản ghi/key/index mà **chính AI vừa tạo ra trong luồng test hiện tại** (ví dụ: các document có prefix `ai_test_` hoặc ID vừa trả về từ bước insert trước đó).
+3. **Cấm lệnh phá hủy diện rộng:** Tuyệt đối không sinh hoặc chạy các lệnh không có điều kiện `WHERE`/`filter` cụ thể (`DELETE FROM table` không có `WHERE`, `db.collection.deleteMany({})`, `Redis FLUSHALL`, `DELETE /index`).
+4. **Migration an toàn:** Khi sửa đổi schema, luôn ưu tiên phương án mở rộng (thêm cột/field mới) thay vì xóa hoặc đổi kiểu dữ liệu trực tiếp của cột cũ.
